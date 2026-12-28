@@ -33,11 +33,13 @@ const frameworks = [
   "@types/react",
   "fastify",
   "next",
+  "pino",
   "react",
   "react-dom",
   "reflect-metadata",
   "rxjs",
   "typescript",
+  "winston",
 ]
   .map((name) => `"${name}@${devDependencies[name]}"`)
   .join(" ");
@@ -97,6 +99,27 @@ const files = {
     for (const [entry, name] of Object.entries(${JSON.stringify(entries)}))
       for (const module of [await import(entry), require(entry)])
         if (typeof module[name] !== "function") throw new Error(entry + " has no " + name);`,
+  // Loggers in both formats, and the process ends by itself although the log levels are read every minute.
+  "logs.mjs": `
+    import "@metriquee/node/nestjs";
+    import { Logger } from "@nestjs/common";
+    import { pino } from "pino";
+    import winston from "winston";
+    console.log("from console");
+    pino({ name: "p" }, pino.destination({ dest: 1, sync: true })).warn({ orderId: 7 }, "from pino");
+    const logger = winston.createLogger({ transports: [new winston.transports.Console()] });
+    logger.error("from winston", { orderId: 7 });
+    new Logger("N").log("from nest");`,
+  "logs.cjs": `
+    require("@metriquee/node/nestjs");
+    const { Logger } = require("@nestjs/common");
+    const { pino } = require("pino");
+    const winston = require("winston");
+    console.log("from console");
+    pino({ name: "p" }, pino.destination({ dest: 1, sync: true })).warn({ orderId: 7 }, "from pino");
+    const logger = winston.createLogger({ transports: [new winston.transports.Console()] });
+    logger.error("from winston", { orderId: 7 });
+    new Logger("N").log("from nest");`,
   "throw.mjs": `setTimeout(() => { throw new TypeError("fatal"); }, 20);`,
   "reject.mjs": `setTimeout(() => { Promise.reject(new TypeError("fatal")); }, 20);`,
   "exit.mjs": `
@@ -150,6 +173,7 @@ async function app(args, env = {}, cwd = ".") {
     release: batches[0]?.release,
     http: batches.flatMap((batch) => batch.httpEvents),
     exceptions: batches.flatMap((batch) => batch.exceptionEvents),
+    logs: batches.flatMap((batch) => batch.logEvents),
   };
 }
 
@@ -164,6 +188,19 @@ const servesOnce = (copy) => (result) => {
     result.exceptions.map((e) => [e.message, e.path]),
     [["from the server", "/hello"]],
   );
+};
+const logs = (result) => {
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(
+    result.logs.map((e) => [e.level, e.category, e.message, e.properties]),
+    [
+      ["Information", "console", "from console", null],
+      ["Warning", "p", "from pino", { orderId: "7" }],
+      ["Error", "winston", "from winston", { orderId: "7" }],
+      ["Information", "N", "from nest", null],
+    ],
+  );
+  assert.ok(result.ms < 5000, `took ${result.ms} ms`);
 };
 const fatal = (check) => (result) => {
   assert.deepEqual(
@@ -215,6 +252,10 @@ const checks = [
   ["CommonJS", ["--require", "./instrument.cjs", "server.cjs"], servesOnce("cjs")],
   ["ESM instrument, CommonJS app", ["--import", "./instrument.mjs", "server.cjs"], servesOnce("cjs")],
   ["CommonJS instrument, ESM app", ["--require", "./instrument.cjs", "server.mjs"], servesOnce("esm")],
+  ["logs, ESM", ["--import", "./instrument.mjs", "logs.mjs"], logs],
+  ["logs, CommonJS", ["--require", "./instrument.cjs", "logs.cjs"], logs],
+  ["logs, ESM instrument, CommonJS app", ["--import", "./instrument.mjs", "logs.cjs"], logs],
+  ["logs, CommonJS instrument, ESM app", ["--require", "./instrument.cjs", "logs.mjs"], logs],
   ["entry points", ["entries.mjs"], (r) => assert.equal(r.code, 0, r.stderr)],
   [
     "uncaught error",

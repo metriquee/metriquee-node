@@ -51,8 +51,12 @@ export function testApp() {
       await new Promise((resolve) => setTimeout(resolve, 50));
       await close();
       return {
-        http: ingest.batches.flatMap((batch) => batch.httpEvents),
+        // The fake platform runs in this process, so the SDK sees it being asked for the log levels.
+        http: ingest.batches
+          .flatMap((batch) => batch.httpEvents)
+          .filter((event) => event.path !== "/api/logs/config"),
         exceptions: ingest.batches.flatMap((batch) => batch.exceptionEvents),
+        logs: ingest.batches.flatMap((batch) => batch.logEvents),
       };
     },
   };

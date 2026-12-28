@@ -5,11 +5,13 @@ import { filterException, filterHttp } from "./before-send.js";
 import type { BodyRules } from "./body.js";
 import type { Connection } from "./connection.js";
 import { messageOf, type Diagnostics } from "./diagnostics.js";
-import type { HttpEvent } from "./events.js";
+import type { HttpEvent, LogLevel } from "./events.js";
 import { describeError, errorType, isClientError } from "./exceptions.js";
 import { sendBeforeExit } from "./exit.js";
+import { buildLogEvent, type LogInput } from "./log-entry.js";
 import { Masker } from "./masking.js";
 import type { Settings } from "./options.js";
+import { RemoteLogRules } from "./remote-log-rules.js";
 import { limitTags, type RequestScope } from "./scope.js";
 import { Sender } from "./sender.js";
 import { IngestClient } from "./transport.js";
@@ -29,6 +31,7 @@ export class Client {
   private readonly pending = new Set<Promise<void>>();
   private readonly ingest: IngestClient;
   private readonly sender: Sender;
+  private readonly logRules: RemoteLogRules;
 
   constructor(
     readonly settings: Settings,
@@ -55,10 +58,12 @@ export class Client {
       this.ingest.sendBatch,
       log,
     );
+    this.logRules = new RemoteLogRules(this.ingest, log);
   }
 
   start(): void {
     this.sender.start();
+    if (this.settings.logs.enabled) this.logRules.start();
     process.on("uncaughtExceptionMonitor", this.onUncaught);
     process.on("exit", this.sendNow);
     for (const signal of SIGNALS) process.on(signal, this.onSignal);
@@ -66,6 +71,7 @@ export class Client {
 
   /** Sends what is waiting and stops. */
   async close(): Promise<void> {
+    this.logRules.stop();
     process.off("uncaughtExceptionMonitor", this.onUncaught);
     for (const signal of SIGNALS) process.off(signal, this.onSignal);
     await Promise.all(this.pending);
@@ -144,6 +150,23 @@ export class Client {
   captureHttp(event: HttpEvent): void {
     const filtered = filterHttp(event, this.settings.beforeSend, this.log);
     if (filtered) this.sender.enqueue("httpEvents", filtered);
+  }
+
+  /** Whether the dashboard wants entries of this level: in `category`, or without it in any. */
+  allowsLog(level: LogLevel, category?: string): boolean {
+    return this.logRules.current.allows(level, category);
+  }
+
+  /** Ask `allowsLog` first. `trace` is that of the code that logs. */
+  captureLog(input: LogInput, trace = this.trace()): void {
+    const { bodyRules, settings } = this;
+    this.sender.enqueue("logEvents", buildLogEvent(input, bodyRules.masker, settings.exceptions, trace));
+  }
+
+  /** What ties a log entry to the request it was written in. */
+  trace(): { traceId: string | null; spanId: string | null } {
+    const span = trace.getActiveSpan()?.spanContext();
+    return { traceId: span?.traceId ?? this.scope()?.traceId ?? null, spanId: span?.spanId ?? null };
   }
 
   /** Keeps `work` in sight of close(). */

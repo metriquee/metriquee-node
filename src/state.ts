@@ -4,6 +4,10 @@ interface State {
   client: Client | null;
   /** Node's HTTP servers are patched once for the whole process and stay patched. */
   httpPatched: boolean;
+  /** So are the loggers. */
+  logsPatched: boolean;
+  /** Above 0 while `console` is not collected, see log-sources.ts. */
+  quiet: number;
 }
 
 const KEY = Symbol.for("metriquee.node.v1");
@@ -14,5 +18,5 @@ const KEY = Symbol.for("metriquee.node.v1");
  */
 export function state(): State {
   const holder = globalThis as { [KEY]?: State };
-  return (holder[KEY] ??= { client: null, httpPatched: false });
+  return (holder[KEY] ??= { client: null, httpPatched: false, logsPatched: false, quiet: 0 });
 }

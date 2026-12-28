@@ -60,6 +60,14 @@ export interface ExceptionOptions {
   excludedTypes?: readonly string[];
 }
 
+export interface LogOptions {
+  /**
+   * Send what the app writes with `console`, pino, winston and the logger of NestJS. The levels are set in
+   * the dashboard. Default true.
+   */
+  enabled?: boolean;
+}
+
 export interface MetriqueeOptions {
   /**
    * `scheme://<ingest key>@host`, from the dashboard. Without it the SDK is off and the app works as if it
@@ -75,6 +83,7 @@ export interface MetriqueeOptions {
   batch?: BatchOptions;
   http?: HttpOptions;
   exceptions?: ExceptionOptions;
+  logs?: LogOptions;
   /** Changes or drops (`return false`) a request or an error before it is sent. Must be synchronous. */
   beforeSend?: BeforeSend;
   /** Write what the SDK does to stderr. Default false. */
@@ -100,6 +109,7 @@ export interface Settings {
     sampleRate: number;
   };
   exceptions: Required<ExceptionOptions>;
+  logs: Required<LogOptions>;
   beforeSend: BeforeSend | undefined;
 }
 
@@ -108,7 +118,7 @@ const MAX_BODY_BYTES = 128 * 1024;
 const MAX_PAYLOAD_MB = 10;
 
 export function resolveOptions(options: MetriqueeOptions, log: Diagnostics): Settings {
-  const { batch = {}, http = {}, exceptions = {} } = options;
+  const { batch = {}, http = {}, exceptions = {}, logs = {} } = options;
 
   // A number that makes no sense must not stop the app or make a busy loop.
   const number = (name: string, value: number | undefined, fallback: number, min: number, max = Infinity) => {
@@ -154,6 +164,7 @@ export function resolveOptions(options: MetriqueeOptions, log: Diagnostics): Set
       maxStackTraceLines: number("exceptions.maxStackTraceLines", exceptions.maxStackTraceLines, 100, 0),
       excludedTypes: exceptions.excludedTypes ?? [],
     },
+    logs: { enabled: logs.enabled ?? true },
     beforeSend: options.beforeSend,
   };
 }

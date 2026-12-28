@@ -99,7 +99,7 @@ function inner(error: unknown, rules: StackRules, seen: unknown[]): InnerExcepti
 }
 
 // Errors of another realm (vm, some test runners) are not `instanceof Error`.
-function isErrorLike(error: unknown): error is ErrorLike {
+export function isErrorLike(error: unknown): error is ErrorLike {
   if (error instanceof Error) return true;
   return typeof error === "object" && error !== null && "message" in error && "stack" in error;
 }

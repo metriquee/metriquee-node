@@ -109,6 +109,8 @@ export class IngestClient {
           // The whole exchange, not only silence on the socket.
           const timer = setTimeout(() => request.destroy(new TimeoutError()), this.timeoutMs);
           timer.unref();
+          // Reading the log configuration is no reason to keep the process alive.
+          if (!body) request.on("socket", (socket) => socket.unref());
           request.on("error", fail);
           request.end(body);
         }),

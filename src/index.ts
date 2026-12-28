@@ -2,13 +2,21 @@ import { Client } from "./client.js";
 import { stderrDiagnostics } from "./diagnostics.js";
 import type { MetriqueeUser } from "./events.js";
 import { patchHttpServers } from "./http.js";
+import { patchLoggers } from "./log-sources.js";
 import { resolveOptions, type MetriqueeOptions } from "./options.js";
 import { limitUser } from "./scope.js";
 import { state } from "./state.js";
 
 export type { BeforeSend, ExceptionEventView, MetriqueeEvent, RequestEventView } from "./before-send.js";
 export type { MetriqueeUser } from "./events.js";
-export type { BatchOptions, ExceptionOptions, HttpOptions, ListOption, MetriqueeOptions } from "./options.js";
+export type {
+  BatchOptions,
+  ExceptionOptions,
+  HttpOptions,
+  ListOption,
+  LogOptions,
+  MetriqueeOptions,
+} from "./options.js";
 
 /**
  * Starts the SDK. Call it once, before the app is loaded: `node --import ./instrument.js app.js`.
@@ -30,6 +38,7 @@ export function init(options: MetriqueeOptions = {}): void {
   const client = new Client(settings, settings.connection, log);
   shared.client = client;
   patchHttpServers();
+  if (settings.logs.enabled) patchLoggers();
   client.start();
 }
 
