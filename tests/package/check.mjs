@@ -19,6 +19,7 @@ const run = (command, cwd) =>
 const entries = {
   "@metriquee/node": "init",
   "@metriquee/node/express": "metriquee",
+  "@metriquee/node/fastify": "metriquee",
 };
 
 const files = {

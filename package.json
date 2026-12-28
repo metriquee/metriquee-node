@@ -45,6 +45,16 @@
         "default": "./dist/express.cjs"
       }
     },
+    "./fastify": {
+      "import": {
+        "types": "./dist/fastify.d.mts",
+        "default": "./dist/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/fastify.d.cts",
+        "default": "./dist/fastify.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.cjs",
@@ -93,5 +103,17 @@
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "winston": "^3.19.0"
+  },
+  "peerDependencies": {
+    "express": ">=4",
+    "fastify": ">=5"
+  },
+  "peerDependenciesMeta": {
+    "express": {
+      "optional": true
+    },
+    "fastify": {
+      "optional": true
+    }
   }
 }
