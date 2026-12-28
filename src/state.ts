@@ -1,4 +1,5 @@
 import type { Client } from "./client.js";
+import type { RegisteredCheck } from "./health.js";
 
 interface State {
   client: Client | null;
@@ -8,6 +9,8 @@ interface State {
   logsPatched: boolean;
   /** Above 0 while `console` is not collected, see log-sources.ts. */
   quiet: number;
+  /** By name. They can be added before `init` and at any time after it. */
+  healthChecks: Map<string, RegisteredCheck>;
 }
 
 const KEY = Symbol.for("metriquee.node.v1");
@@ -18,5 +21,11 @@ const KEY = Symbol.for("metriquee.node.v1");
  */
 export function state(): State {
   const holder = globalThis as { [KEY]?: State };
-  return (holder[KEY] ??= { client: null, httpPatched: false, logsPatched: false, quiet: 0 });
+  return (holder[KEY] ??= {
+    client: null,
+    httpPatched: false,
+    logsPatched: false,
+    quiet: 0,
+    healthChecks: new Map(),
+  });
 }

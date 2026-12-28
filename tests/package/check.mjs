@@ -63,6 +63,21 @@ const files = {
   "instrument.mjs": `
     import { init } from "@metriquee/node";
     init({ connectionString: process.env.CONNECTION });`,
+  // A check added through the other copy of the package, and an app that ends by itself after its work.
+  "health.mjs": `
+    import { addHealthCheck } from "@metriquee/node";
+    addHealthCheck("check", () => {});
+    setTimeout(() => {}, 1500);`,
+  "health.cjs": `
+    const { addHealthCheck } = require("@metriquee/node");
+    addHealthCheck("check", () => {});
+    setTimeout(() => {}, 1500);`,
+  "every-second.cjs": `
+    require("@metriquee/node").init({
+      connectionString: process.env.CONNECTION,
+      metrics: { intervalSeconds: 1 },
+      health: { intervalSeconds: 1 },
+    });`,
   "instrument.cjs": `
     require("@metriquee/node").init({ connectionString: process.env.CONNECTION });`,
   // One server that uses the CommonJS copy of the SDK, whichever copy was started.
@@ -173,6 +188,8 @@ async function app(args, env = {}, cwd = ".") {
     release: batches[0]?.release,
     http: batches.flatMap((batch) => batch.httpEvents),
     exceptions: batches.flatMap((batch) => batch.exceptionEvents),
+    metrics: batches.flatMap((batch) => batch.metricsEvents),
+    health: batches.flatMap((batch) => batch.healthEvents),
     logs: batches.flatMap((batch) => batch.logEvents),
   };
 }
@@ -188,6 +205,15 @@ const servesOnce = (copy) => (result) => {
     result.exceptions.map((e) => [e.message, e.path]),
     [["from the server", "/hello"]],
   );
+};
+const health = (result) => {
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(
+    result.health.map((e) => [e.category, e.status, Object.keys(e.entries)]),
+    [["custom", "Healthy", ["check"]]],
+  );
+  assert.equal(result.metrics.length, 1);
+  assert.ok(result.metrics[0].eventLoopDelayMs >= 0);
 };
 const logs = (result) => {
   assert.equal(result.code, 0, result.stderr);
@@ -256,6 +282,8 @@ const checks = [
   ["logs, CommonJS", ["--require", "./instrument.cjs", "logs.cjs"], logs],
   ["logs, ESM instrument, CommonJS app", ["--import", "./instrument.mjs", "logs.cjs"], logs],
   ["logs, CommonJS instrument, ESM app", ["--require", "./instrument.cjs", "logs.mjs"], logs],
+  ["metrics and health, CommonJS", ["--require", "./every-second.cjs", "health.cjs"], health],
+  ["metrics and health, mixed", ["--require", "./every-second.cjs", "health.mjs"], health],
   ["entry points", ["entries.mjs"], (r) => assert.equal(r.code, 0, r.stderr)],
   [
     "uncaught error",

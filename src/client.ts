@@ -9,10 +9,13 @@ import type { HttpEvent, LogLevel } from "./events.js";
 import { describeError, errorType, isClientError } from "./exceptions.js";
 import { sendBeforeExit } from "./exit.js";
 import { buildLogEvent, type LogInput } from "./log-entry.js";
+import { HealthPublisher } from "./health.js";
 import { Masker } from "./masking.js";
+import { MetricsCollector } from "./metrics.js";
 import type { Settings } from "./options.js";
 import { RemoteLogRules } from "./remote-log-rules.js";
 import { limitTags, type RequestScope } from "./scope.js";
+import { state } from "./state.js";
 import { Sender } from "./sender.js";
 import { IngestClient } from "./transport.js";
 
@@ -32,6 +35,8 @@ export class Client {
   private readonly ingest: IngestClient;
   private readonly sender: Sender;
   private readonly logRules: RemoteLogRules;
+  private readonly metrics: MetricsCollector;
+  private readonly health: HealthPublisher;
 
   constructor(
     readonly settings: Settings,
@@ -59,11 +64,24 @@ export class Client {
       log,
     );
     this.logRules = new RemoteLogRules(this.ingest, log);
+    this.metrics = new MetricsCollector(
+      settings.metrics.intervalSeconds,
+      () => this.requestCount,
+      (event) => this.sender.enqueue("metricsEvents", event),
+    );
+    this.health = new HealthPublisher(
+      settings.health.intervalSeconds,
+      state().healthChecks,
+      (event) => this.sender.enqueue("healthEvents", event),
+      log,
+    );
   }
 
   start(): void {
     this.sender.start();
     if (this.settings.logs.enabled) this.logRules.start();
+    if (this.settings.metrics.enabled) this.metrics.start();
+    if (this.settings.health.enabled) this.health.start();
     process.on("uncaughtExceptionMonitor", this.onUncaught);
     process.on("exit", this.sendNow);
     for (const signal of SIGNALS) process.on(signal, this.onSignal);
@@ -72,6 +90,8 @@ export class Client {
   /** Sends what is waiting and stops. */
   async close(): Promise<void> {
     this.logRules.stop();
+    this.metrics.stop();
+    this.health.stop();
     process.off("uncaughtExceptionMonitor", this.onUncaught);
     for (const signal of SIGNALS) process.off(signal, this.onSignal);
     await Promise.all(this.pending);
@@ -150,6 +170,11 @@ export class Client {
   captureHttp(event: HttpEvent): void {
     const filtered = filterHttp(event, this.settings.beforeSend, this.log);
     if (filtered) this.sender.enqueue("httpEvents", filtered);
+  }
+
+  /** Runs the check that was just registered under this name. */
+  watchHealth(name: string): void {
+    if (this.settings.health.enabled) this.health.watch(name);
   }
 
   /** Whether the dashboard wants entries of this level: in `category`, or without it in any. */

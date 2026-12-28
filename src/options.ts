@@ -68,6 +68,20 @@ export interface LogOptions {
   enabled?: boolean;
 }
 
+export interface MetricsOptions {
+  /** Send CPU, memory, requests per second and the delay of the event loop. Default true. */
+  enabled?: boolean;
+  /** Default 30. */
+  intervalSeconds?: number;
+}
+
+export interface HealthOptions {
+  /** Run the checks added with `addHealthCheck` and send their results. Default true. */
+  enabled?: boolean;
+  /** How often the results are sent; every check runs on its own interval. Default 60. */
+  intervalSeconds?: number;
+}
+
 export interface MetriqueeOptions {
   /**
    * `scheme://<ingest key>@host`, from the dashboard. Without it the SDK is off and the app works as if it
@@ -84,6 +98,8 @@ export interface MetriqueeOptions {
   http?: HttpOptions;
   exceptions?: ExceptionOptions;
   logs?: LogOptions;
+  metrics?: MetricsOptions;
+  health?: HealthOptions;
   /** Changes or drops (`return false`) a request or an error before it is sent. Must be synchronous. */
   beforeSend?: BeforeSend;
   /** Write what the SDK does to stderr. Default false. */
@@ -110,15 +126,18 @@ export interface Settings {
   };
   exceptions: Required<ExceptionOptions>;
   logs: Required<LogOptions>;
+  metrics: Required<MetricsOptions>;
+  health: Required<HealthOptions>;
   beforeSend: BeforeSend | undefined;
 }
 
 const MAX_BODY_BYTES = 128 * 1024;
 /** The platform rejects requests above it. */
 const MAX_PAYLOAD_MB = 10;
+export const DAY_SECONDS = 24 * 3600;
 
 export function resolveOptions(options: MetriqueeOptions, log: Diagnostics): Settings {
-  const { batch = {}, http = {}, exceptions = {}, logs = {} } = options;
+  const { batch = {}, http = {}, exceptions = {}, logs = {}, metrics = {}, health = {} } = options;
 
   // A number that makes no sense must not stop the app or make a busy loop.
   const number = (name: string, value: number | undefined, fallback: number, min: number, max = Infinity) => {
@@ -165,6 +184,14 @@ export function resolveOptions(options: MetriqueeOptions, log: Diagnostics): Set
       excludedTypes: exceptions.excludedTypes ?? [],
     },
     logs: { enabled: logs.enabled ?? true },
+    metrics: {
+      enabled: metrics.enabled ?? true,
+      intervalSeconds: number("metrics.intervalSeconds", metrics.intervalSeconds, 30, 1, DAY_SECONDS),
+    },
+    health: {
+      enabled: health.enabled ?? true,
+      intervalSeconds: number("health.intervalSeconds", health.intervalSeconds, 60, 1, DAY_SECONDS),
+    },
     beforeSend: options.beforeSend,
   };
 }

@@ -56,6 +56,8 @@ export function testApp() {
           .flatMap((batch) => batch.httpEvents)
           .filter((event) => event.path !== "/api/logs/config"),
         exceptions: ingest.batches.flatMap((batch) => batch.exceptionEvents),
+        metrics: ingest.batches.flatMap((batch) => batch.metricsEvents),
+        health: ingest.batches.flatMap((batch) => batch.healthEvents),
         logs: ingest.batches.flatMap((batch) => batch.logEvents),
       };
     },

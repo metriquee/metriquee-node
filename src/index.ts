@@ -1,20 +1,24 @@
 import { Client } from "./client.js";
 import { stderrDiagnostics } from "./diagnostics.js";
 import type { MetriqueeUser } from "./events.js";
+import type { HealthCheck } from "./health.js";
 import { patchHttpServers } from "./http.js";
 import { patchLoggers } from "./log-sources.js";
-import { resolveOptions, type MetriqueeOptions } from "./options.js";
+import { DAY_SECONDS, resolveOptions, type MetriqueeOptions } from "./options.js";
 import { limitUser } from "./scope.js";
 import { state } from "./state.js";
 
 export type { BeforeSend, ExceptionEventView, MetriqueeEvent, RequestEventView } from "./before-send.js";
-export type { MetriqueeUser } from "./events.js";
+export type { HealthStatus, MetriqueeUser } from "./events.js";
+export type { HealthCheck, HealthCheckResult } from "./health.js";
 export type {
   BatchOptions,
   ExceptionOptions,
+  HealthOptions,
   HttpOptions,
   ListOption,
   LogOptions,
+  MetricsOptions,
   MetriqueeOptions,
 } from "./options.js";
 
@@ -68,10 +72,33 @@ export function setTag(key: string, value: string | number | boolean | null): vo
     ?.setTag(key, value === null || value === undefined ? null : String(value));
 }
 
+/**
+ * Adds a health check. It runs at once and then every `intervalSeconds` (default 60, whole seconds), and the
+ * dashboard shows it under `name`. A check with the same name is replaced.
+ */
+export function addHealthCheck(
+  name: string,
+  check: HealthCheck,
+  options: { intervalSeconds?: number } = {},
+): void {
+  const { intervalSeconds = 60 } = options;
+  if (typeof name !== "string" || !name.trim()) throw new TypeError("a health check needs a name");
+  if (typeof check !== "function") throw new TypeError(`health check "${name}" is not a function`);
+  if (!(intervalSeconds > 0))
+    throw new RangeError(`the interval of health check "${name}" must be greater than zero`);
+  const shared = state();
+  shared.healthChecks.set(name, {
+    run: check,
+    intervalSeconds: Math.min(Math.ceil(intervalSeconds), DAY_SECONDS),
+  });
+  shared.client?.watchHealth(name);
+}
+
 /** Sends what is waiting and stops the SDK. Only needed where the process does not end by itself. */
 export async function close(): Promise<void> {
   const shared = state();
   const client = shared.client;
   shared.client = null;
+  shared.healthChecks.clear();
   await client?.close();
 }

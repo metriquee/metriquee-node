@@ -66,8 +66,8 @@ export interface MetricsEvent {
   workingSetBytes: number;
   managedHeapBytes: number;
   requestsPerSecond: number;
-  eventLoopDelayMs: number;
-  eventLoopDelayP99Ms: number;
+  eventLoopDelayMs?: number;
+  eventLoopDelayP99Ms?: number;
 }
 
 export type HealthStatus = "Healthy" | "Degraded" | "Unhealthy";
