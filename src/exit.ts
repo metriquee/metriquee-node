@@ -3,32 +3,40 @@ import type { Connection } from "./connection.js";
 import { messageOf, type Diagnostics } from "./diagnostics.js";
 import { SDK } from "./version.js";
 
+/** One request with the last events or spans. */
+export interface LastRequest {
+  path: string;
+  type: string;
+  body: Buffer;
+}
+
 const MAX_WAIT_MS = 2_000;
 
 // Plain JavaScript in a string: a worker file would need a path of its own in every bundle.
 const WORKER = `
 const { workerData } = require("node:worker_threads");
-const { signal, url, headers, batches } = workerData;
+const { signal, baseUrl, headers, requests } = workerData;
 const done = () => { Atomics.store(signal, 0, 1); Atomics.notify(signal, 0); };
 const send = (i) => {
-  if (i === batches.length) return done();
-  const request = require(url.startsWith("https:") ? "node:https" : "node:http").request(
-    url,
-    { method: "POST", headers: { ...headers, "content-length": batches[i].length } },
+  if (i === requests.length) return done();
+  const { path, type, body } = requests[i];
+  const request = require(baseUrl.startsWith("https:") ? "node:https" : "node:http").request(
+    baseUrl + path,
+    { method: "POST", headers: { ...headers, "content-type": type, "content-length": body.length } },
     (response) => { response.resume(); response.on("end", () => send(i + 1)); response.on("error", done); },
   );
   request.on("error", done);
-  request.end(batches[i]);
+  request.end(body);
 };
 send(0);
 `;
 
 /**
- * Sends the last batches while the process ends, when only synchronous code runs: a worker sends and this
+ * Sends the last requests while the process ends, when only synchronous code runs: a worker sends and this
  * thread waits for it, for a short time. This is how the error that ended the app is delivered.
  */
-export function sendBeforeExit(connection: Connection, batches: Buffer[], log: Diagnostics): void {
-  if (batches.length === 0) return;
+export function sendBeforeExit(connection: Connection, requests: LastRequest[], log: Diagnostics): void {
+  if (requests.length === 0) return;
   try {
     const signal = new Int32Array(new SharedArrayBuffer(4));
     const worker = new Worker(WORKER, {
@@ -38,13 +46,12 @@ export function sendBeforeExit(connection: Connection, batches: Buffer[], log: D
       env: {},
       workerData: {
         signal,
-        url: `${connection.baseUrl}/api/logs`,
+        baseUrl: connection.baseUrl,
         headers: {
-          "content-type": "application/json",
           "x-api-key": connection.key,
           "user-agent": `${SDK.name}/${SDK.version}`,
         },
-        batches,
+        requests,
       },
     });
     worker.on("error", () => {});

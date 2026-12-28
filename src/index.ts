@@ -1,5 +1,5 @@
 import { Client } from "./client.js";
-import { stderrDiagnostics } from "./diagnostics.js";
+import { stderrDiagnostics, type Diagnostics } from "./diagnostics.js";
 import type { MetriqueeUser } from "./events.js";
 import type { HealthCheck } from "./health.js";
 import { patchHttpServers } from "./http.js";
@@ -20,6 +20,7 @@ export type {
   LogOptions,
   MetricsOptions,
   MetriqueeOptions,
+  TracingOptions,
 } from "./options.js";
 
 /**
@@ -39,6 +40,7 @@ export function init(options: MetriqueeOptions = {}): void {
     log.info("no connection string; nothing is collected");
     return;
   }
+  warnWhenLate(log);
   const client = new Client(settings, settings.connection, log);
   shared.client = client;
   patchHttpServers();
@@ -101,4 +103,13 @@ export async function close(): Promise<void> {
   shared.client = null;
   shared.healthChecks.clear();
   await client?.close();
+}
+
+// Next.js listens first and then calls `register`, and holds the requests until it has run.
+function warnWhenLate(log: Diagnostics): void {
+  if (process.env.NEXT_RUNTIME || !process.getActiveResourcesInfo().includes("TCPServerWrap")) return;
+  log.warn(
+    "init was called after the app had started to listen: requests and traces before it are missing. " +
+      "Load it first: node --import ./instrument.js app.js",
+  );
 }

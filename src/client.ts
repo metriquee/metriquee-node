@@ -17,7 +17,8 @@ import { RemoteLogRules } from "./remote-log-rules.js";
 import { limitTags, type RequestScope } from "./scope.js";
 import { state } from "./state.js";
 import { Sender } from "./sender.js";
-import { IngestClient } from "./transport.js";
+import { Tracing, TRACES_PATH } from "./tracing.js";
+import { BATCH_PATH, IngestClient } from "./transport.js";
 
 const SIGNALS = ["SIGTERM", "SIGINT"] as const;
 
@@ -37,6 +38,7 @@ export class Client {
   private readonly logRules: RemoteLogRules;
   private readonly metrics: MetricsCollector;
   private readonly health: HealthPublisher;
+  private readonly tracing: Tracing | undefined;
 
   constructor(
     readonly settings: Settings,
@@ -75,9 +77,18 @@ export class Client {
       (event) => this.sender.enqueue("healthEvents", event),
       log,
     );
+    if (settings.tracing.enabled)
+      this.tracing = new Tracing(
+        settings,
+        connection,
+        this.bodyRules.masker,
+        (request) => this.scopes.get(request),
+        log,
+      );
   }
 
   start(): void {
+    this.tracing?.start();
     this.sender.start();
     if (this.settings.logs.enabled) this.logRules.start();
     if (this.settings.metrics.enabled) this.metrics.start();
@@ -95,7 +106,7 @@ export class Client {
     process.off("uncaughtExceptionMonitor", this.onUncaught);
     for (const signal of SIGNALS) process.off(signal, this.onSignal);
     await Promise.all(this.pending);
-    await this.sender.stop();
+    await Promise.all([this.sender.stop(), this.tracing?.stop()]);
     process.off("exit", this.sendNow);
     this.ingest.close();
   }
@@ -215,7 +226,16 @@ export class Client {
 
   // The process is about to end and nothing asynchronous runs any more.
   private readonly sendNow = (): void => {
-    sendBeforeExit(this.connection, this.sender.takeRemaining(), this.log);
+    const events = this.sender.takeRemaining();
+    const spans = this.tracing?.takeRemaining() ?? [];
+    sendBeforeExit(
+      this.connection,
+      [
+        ...events.map((body) => ({ path: BATCH_PATH, type: "application/json", body })),
+        ...spans.map((body) => ({ path: TRACES_PATH, type: "application/x-protobuf", body })),
+      ],
+      this.log,
+    );
   };
 
   // A listener replaces the default of ending the process, so that is done here, unless the app has a

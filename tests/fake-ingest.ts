@@ -3,6 +3,7 @@ import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gunzipSync } from "node:zlib";
 import type { ExceptionEvent, HealthEvent, HttpEvent, LogEvent, MetricsEvent } from "../src/events.js";
+import { decodeSpans, type OtlpSpan } from "./otlp.mjs";
 
 export interface ReceivedBatch {
   batchId: string;
@@ -31,6 +32,7 @@ export async function fakeIngest() {
   const requests: Received[] = [];
   const state = {
     status: 202,
+    tracesStatus: 200,
     delayMs: 0,
     logConfig: undefined as { etag: string; body: unknown } | undefined,
   };
@@ -48,7 +50,7 @@ export async function fakeIngest() {
         .writeHead(200, { etag: config.etag, "content-type": "application/json" })
         .end(JSON.stringify(config.body));
     }
-    res.writeHead(req.url === "/v1/traces" ? 200 : state.status).end();
+    res.writeHead(req.url === "/v1/traces" ? state.tracesStatus : state.status).end();
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -62,6 +64,9 @@ export async function fakeIngest() {
       return requests
         .filter((r) => r.url === "/api/logs")
         .map((r) => JSON.parse(r.body.toString()) as ReceivedBatch);
+    },
+    get spans(): OtlpSpan[] {
+      return requests.filter((r) => r.url === "/v1/traces").flatMap((r) => decodeSpans(r.body));
     },
     async close() {
       server.closeAllConnections();

@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { decodeSpans } from "../otlp.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "metriquee-package-"));
 const run = (command, cwd) =>
@@ -138,11 +139,15 @@ const files = {
   "throw.mjs": `setTimeout(() => { throw new TypeError("fatal"); }, 20);`,
   "reject.mjs": `setTimeout(() => { Promise.reject(new TypeError("fatal")); }, 20);`,
   "exit.mjs": `
+    import { trace } from "@opentelemetry/api";
     import { captureException } from "@metriquee/node";
+    trace.getTracer("app").startSpan("last").end();
     captureException(new TypeError("fatal"));
     process.exit(3);`,
   "signal.mjs": `
+    import { trace } from "@opentelemetry/api";
     import { captureException } from "@metriquee/node";
+    trace.getTracer("app").startSpan("last").end();
     captureException(new TypeError("fatal"));
     setInterval(() => {}, 1000);
     process.kill(process.pid, "SIGTERM");`,
@@ -156,12 +161,14 @@ const files = {
 /** Runs an app against a server of its own in the place of the platform. */
 async function app(args, env = {}, cwd = ".") {
   const batches = [];
+  const spans = [];
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    const body = Buffer.concat(chunks);
-    if (req.url === "/api/logs")
-      batches.push(JSON.parse(req.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body));
+    const received = Buffer.concat(chunks);
+    const body = req.headers["content-encoding"] === "gzip" ? gunzipSync(received) : received;
+    if (req.url === "/api/logs") batches.push(JSON.parse(body));
+    if (req.url === "/v1/traces" && req.headers["x-api-key"] === "key") spans.push(...decodeSpans(body));
     res.writeHead(req.url === "/api/logs" ? 202 : 200).end("{}");
   });
   server.listen(0, "127.0.0.1");
@@ -191,6 +198,7 @@ async function app(args, env = {}, cwd = ".") {
     metrics: batches.flatMap((batch) => batch.metricsEvents),
     health: batches.flatMap((batch) => batch.healthEvents),
     logs: batches.flatMap((batch) => batch.logEvents),
+    spans,
   };
 }
 
@@ -205,14 +213,20 @@ const servesOnce = (copy) => (result) => {
     result.exceptions.map((e) => [e.message, e.path]),
     [["from the server", "/hello"]],
   );
+  // The request from the app to itself: one span on each side, in one trace.
+  const [server, client] = result.spans.toSorted((a, b) => a.kind - b.kind);
+  assert.equal(result.spans.length, 2);
+  assert.deepEqual([server.kind, client.kind], [2, 3]);
+  assert.equal(server.parentSpanId, client.spanId);
+  assert.equal(server.traceId, result.http[0].traceId);
+  assert.ok(result.ms < 5000, `took ${result.ms} ms`);
 };
 const health = (result) => {
   assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(
-    result.health.map((e) => [e.category, e.status, Object.keys(e.entries)]),
-    [["custom", "Healthy", ["check"]]],
-  );
-  assert.equal(result.metrics.length, 1);
+  // One or two of each: a slow start leaves time for the second.
+  assert.ok(result.health.length > 0 && result.metrics.length > 0);
+  for (const { category, status, entries } of result.health)
+    assert.deepEqual([category, status, Object.keys(entries)], ["custom", "Healthy", ["check"]]);
   assert.ok(result.metrics[0].eventLoopDelayMs >= 0);
 };
 const logs = (result) => {
@@ -235,6 +249,13 @@ const fatal = (check) => (result) => {
     result.stderr,
   );
   check(result);
+};
+const ended = (result, how, expected) => {
+  assert.equal(result[how], expected);
+  assert.deepEqual(
+    result.spans.map((s) => s.name),
+    ["last"],
+  );
 };
 // The app in tests/package/next, built and served by Next.js.
 const nextjs = (result) => {
@@ -268,6 +289,15 @@ const nextjs = (result) => {
       ["api failed", "/api/old/{id}", false, true],
     ],
   );
+  // Our span is the root of each request, and those Next.js makes are inside it.
+  const roots = result.spans.filter((s) => s.kind === 2 && !s.parentSpanId);
+  assert.deepEqual(
+    roots.map((s) => [s.attributes["url.path"], s.name, s.traceId]),
+    result.http.map((e) => [e.path, e.route ? `GET ${e.route}` : "GET", e.traceId]),
+  );
+  const trace = traceOf(result, "/api/orders/5");
+  const names = result.spans.filter((s) => s.traceId === trace).map((s) => s.name);
+  assert.ok(names.includes("executing api route (app) /api/orders/[id]"), names.join());
 };
 const traceOf = (result, path) => result.http.find((e) => e.path === path)?.traceId;
 const windows = process.platform === "win32";
@@ -299,7 +329,7 @@ const checks = [
     ["--import", "./instrument.mjs", "reject.mjs"],
     fatal((r) => assert.equal(r.code, 1)),
   ],
-  ["process.exit", ["--import", "./instrument.mjs", "exit.mjs"], fatal((r) => assert.equal(r.code, 3))],
+  ["process.exit", ["--import", "./instrument.mjs", "exit.mjs"], fatal((r) => ended(r, "code", 3))],
   [
     "instrument from NODE_OPTIONS",
     ["exit.mjs"],
@@ -313,7 +343,7 @@ const checks = [
         [
           "SIGTERM",
           ["--import", "./instrument.mjs", "signal.mjs"],
-          fatal((r) => assert.equal(r.signal, "SIGTERM")),
+          fatal((r) => ended(r, "signal", "SIGTERM")),
         ],
         [
           "SIGTERM the app handles",

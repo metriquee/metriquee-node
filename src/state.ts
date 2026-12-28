@@ -1,5 +1,6 @@
 import type { Client } from "./client.js";
 import type { RegisteredCheck } from "./health.js";
+import type { Instrumentations } from "./tracing.js";
 
 interface State {
   client: Client | null;
@@ -9,6 +10,7 @@ interface State {
   logsPatched: boolean;
   /** Above 0 while `console` is not collected, see log-sources.ts. */
   quiet: number;
+  instrumentations: Instrumentations;
   /** By name. They can be added before `init` and at any time after it. */
   healthChecks: Map<string, RegisteredCheck>;
 }
@@ -26,6 +28,7 @@ export function state(): State {
     httpPatched: false,
     logsPatched: false,
     quiet: 0,
+    instrumentations: { http: null, undici: null },
     healthChecks: new Map(),
   });
 }

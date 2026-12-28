@@ -82,6 +82,17 @@ export interface HealthOptions {
   intervalSeconds?: number;
 }
 
+export interface TracingOptions {
+  /** Trace requests with OpenTelemetry, send the traces and pass `traceparent` on. Default true. */
+  enabled?: boolean;
+  /** Share of the traces that start in this app, 0 to 1. A request that comes with one follows it. Default 1. */
+  sampleRate?: number;
+  /** Spans for the requests the app sends, with `http`, `https` and `fetch`. Default true. */
+  outgoingHttp?: boolean;
+  /** Default `name` of the package.json in the working directory. */
+  serviceName?: string | undefined;
+}
+
 export interface MetriqueeOptions {
   /**
    * `scheme://<ingest key>@host`, from the dashboard. Without it the SDK is off and the app works as if it
@@ -100,6 +111,7 @@ export interface MetriqueeOptions {
   logs?: LogOptions;
   metrics?: MetricsOptions;
   health?: HealthOptions;
+  tracing?: TracingOptions;
   /** Changes or drops (`return false`) a request or an error before it is sent. Must be synchronous. */
   beforeSend?: BeforeSend;
   /** Write what the SDK does to stderr. Default false. */
@@ -128,6 +140,7 @@ export interface Settings {
   logs: Required<LogOptions>;
   metrics: Required<MetricsOptions>;
   health: Required<HealthOptions>;
+  tracing: { enabled: boolean; sampleRate: number; outgoingHttp: boolean; serviceName: string };
   beforeSend: BeforeSend | undefined;
 }
 
@@ -137,7 +150,15 @@ const MAX_PAYLOAD_MB = 10;
 export const DAY_SECONDS = 24 * 3600;
 
 export function resolveOptions(options: MetriqueeOptions, log: Diagnostics): Settings {
-  const { batch = {}, http = {}, exceptions = {}, logs = {}, metrics = {}, health = {} } = options;
+  const {
+    batch = {},
+    http = {},
+    exceptions = {},
+    logs = {},
+    metrics = {},
+    health = {},
+    tracing = {},
+  } = options;
 
   // A number that makes no sense must not stop the app or make a busy loop.
   const number = (name: string, value: number | undefined, fallback: number, min: number, max = Infinity) => {
@@ -150,7 +171,7 @@ export function resolveOptions(options: MetriqueeOptions, log: Diagnostics): Set
   return {
     connection: parseConnectionString(options.connectionString),
     environment: options.environment || process.env.NODE_ENV || "production",
-    release: options.release || packageVersion(),
+    release: options.release || fromPackage("version"),
     host: options.host || hostname(),
     batch: {
       maxBatchSize: Math.floor(number("batch.maxBatchSize", batch.maxBatchSize, 100, 1)),
@@ -192,6 +213,12 @@ export function resolveOptions(options: MetriqueeOptions, log: Diagnostics): Set
       enabled: health.enabled ?? true,
       intervalSeconds: number("health.intervalSeconds", health.intervalSeconds, 60, 1, DAY_SECONDS),
     },
+    tracing: {
+      enabled: tracing.enabled ?? true,
+      sampleRate: number("tracing.sampleRate", tracing.sampleRate, 1, 0, 1),
+      outgoingHttp: tracing.outgoingHttp ?? true,
+      serviceName: tracing.serviceName || fromPackage("name") || "unknown_service",
+    },
     beforeSend: options.beforeSend,
   };
 }
@@ -200,12 +227,13 @@ function list(option: ListOption | undefined, defaults: readonly string[]): read
   return typeof option === "function" ? option(defaults) : [...defaults, ...(option ?? [])];
 }
 
-function packageVersion(): string {
+/** A field of the app's package.json. */
+function fromPackage(field: "name" | "version"): string {
   try {
-    const { version } = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
-      version?: unknown;
+    const { [field]: value } = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
+      [field: string]: unknown;
     };
-    return typeof version === "string" ? version : "";
+    return typeof value === "string" ? value : "";
   } catch {
     return "";
   }

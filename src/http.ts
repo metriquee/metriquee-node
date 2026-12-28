@@ -6,6 +6,7 @@ import { BodyCollector, type CapturedBody } from "./body.js";
 import type { Client } from "./client.js";
 import { decompress } from "./decompress.js";
 import { messageOf } from "./diagnostics.js";
+import type { Settings } from "./options.js";
 import { RequestScope } from "./scope.js";
 import { state } from "./state.js";
 
@@ -34,6 +35,12 @@ export function patchHttpServers(): void {
   }
 }
 
+/** Whether the app does not want this request, by `http.excludedPaths`. */
+export function isExcludedPath(url: string | undefined, settings: Settings): boolean {
+  const path = pathOf(url).toLowerCase();
+  return settings.http.excludedPaths.some((prefix) => path.startsWith(prefix));
+}
+
 function handle(
   client: Client,
   request: http.IncomingMessage,
@@ -50,9 +57,8 @@ function handle(
     runListenersIn(client, scope, request);
     runListenersIn(client, scope, response);
     response.once("close", () => client.sendUnhandled(scope, response));
-    const { enabled, excludedPaths } = client.settings.http;
-    const path = scope.path.toLowerCase();
-    if (enabled && !excludedPaths.some((prefix) => path.startsWith(prefix))) watch(client, scope, response);
+    if (client.settings.http.enabled && !isExcludedPath(request.url, client.settings))
+      watch(client, scope, response);
   } catch (error) {
     client.log.warn(`a request could not be collected: ${messageOf(error)}`);
     return next();

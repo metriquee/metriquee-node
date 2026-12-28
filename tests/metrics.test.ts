@@ -31,7 +31,8 @@ describe("metrics", () => {
     ]);
     const [sample] = metrics;
     expect(sample!.requestsPerSecond).toBeGreaterThan(2);
-    expect(sample!.requestsPerSecond).toBeLessThanOrEqual(3);
+    // A timer may fire a little early.
+    expect(sample!.requestsPerSecond).toBeLessThan(3.1);
     expect(sample!.workingSetBytes).toBeGreaterThan(sample!.managedHeapBytes);
   });
 

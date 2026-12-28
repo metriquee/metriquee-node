@@ -7,6 +7,8 @@ import { suppressTracing } from "@opentelemetry/core";
 import type { Connection } from "./connection.js";
 import { SDK } from "./version.js";
 
+export const BATCH_PATH = "/api/logs";
+
 const gzipAsync = promisify(gzip);
 
 export interface TransportResponse {
@@ -44,7 +46,7 @@ export class IngestClient {
   readonly sendBatch: Transport = async (json, signal) => {
     // Telemetry compresses well (often 5-10x), so the fastest level is enough.
     const body = this.compress ? await gzipAsync(json, { level: constants.Z_BEST_SPEED }) : json;
-    return this.request("POST", "/api/logs", signal, body, {
+    return this.request("POST", BATCH_PATH, signal, body, {
       "content-type": "application/json",
       ...(this.compress ? { "content-encoding": "gzip" } : {}),
     });

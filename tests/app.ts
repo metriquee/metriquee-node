@@ -5,6 +5,8 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { close, init, type MetriqueeOptions } from "../src/index.js";
 import { fakeIngest } from "./fake-ingest.js";
 
+const PLATFORM = new Set(["/api/logs", "/api/logs/config", "/v1/traces"]);
+
 /** Call it once in a test file: gives every test its own platform and closes everything after it. */
 export function testApp() {
   let ingest: Awaited<ReturnType<typeof fakeIngest>>;
@@ -51,14 +53,15 @@ export function testApp() {
       await new Promise((resolve) => setTimeout(resolve, 50));
       await close();
       return {
-        // The fake platform runs in this process, so the SDK sees it being asked for the log levels.
+        // The fake platform runs in this process, so the SDK also sees what it receives itself.
         http: ingest.batches
           .flatMap((batch) => batch.httpEvents)
-          .filter((event) => event.path !== "/api/logs/config"),
+          .filter((event) => !PLATFORM.has(event.path)),
         exceptions: ingest.batches.flatMap((batch) => batch.exceptionEvents),
         metrics: ingest.batches.flatMap((batch) => batch.metricsEvents),
         health: ingest.batches.flatMap((batch) => batch.healthEvents),
         logs: ingest.batches.flatMap((batch) => batch.logEvents),
+        spans: ingest.spans.filter((span) => !PLATFORM.has(String(span.attributes["url.path"]))),
       };
     },
   };
