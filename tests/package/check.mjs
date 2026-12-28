@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { execSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,11 +21,24 @@ const entries = {
   "@metriquee/node/express": "metriquee",
   "@metriquee/node/fastify": "metriquee",
   "@metriquee/node/nestjs": "MetriqueeModule",
+  "@metriquee/node/nextjs": "onRequestError",
 };
 
 // What the entry points need from the app, in the versions the tests use.
 const { devDependencies } = JSON.parse(readFileSync("package.json", "utf8"));
-const frameworks = ["@nestjs/common", "@nestjs/core", "@types/node", "fastify", "reflect-metadata", "rxjs"]
+const frameworks = [
+  "@nestjs/common",
+  "@nestjs/core",
+  "@types/node",
+  "@types/react",
+  "fastify",
+  "next",
+  "react",
+  "react-dom",
+  "reflect-metadata",
+  "rxjs",
+  "typescript",
+]
   .map((name) => `"${name}@${devDependencies[name]}"`)
   .join(" ");
 
@@ -34,10 +47,11 @@ const typed = `
   import { metriquee, metriqueeErrorHandler } from "@metriquee/node/express";
   import { metriquee as plugin } from "@metriquee/node/fastify";
   import { MetriqueeModule } from "@metriquee/node/nestjs";
+  import { onRequestError } from "@metriquee/node/nextjs";
   import { fastify } from "fastify";
   init({ connectionString: "", http: { sampleRate: 0.5 }, beforeSend: (event) => event.kind !== "http" });
   void fastify().register(plugin);
-  export const all = [captureException, setTag, setUser, close, metriquee(), metriqueeErrorHandler(), MetriqueeModule];
+  export const all = [onRequestError, captureException, setTag, setUser, close, metriquee(), metriqueeErrorHandler(), MetriqueeModule];
 `;
 
 const files = {
@@ -102,7 +116,7 @@ const files = {
 };
 
 /** Runs an app against a server of its own in the place of the platform. */
-async function app(args, env = {}) {
+async function app(args, env = {}, cwd = ".") {
   const batches = [];
   const server = createServer(async (req, res) => {
     const chunks = [];
@@ -115,7 +129,7 @@ async function app(args, env = {}) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const child = spawn(process.execPath, args, {
-    cwd: directory,
+    cwd: join(directory, cwd),
     env: { ...process.env, CONNECTION: `http://key@127.0.0.1:${server.address().port}`, ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -159,9 +173,44 @@ const fatal = (check) => (result) => {
   );
   check(result);
 };
+// The app in tests/package/next, built and served by Next.js.
+const nextjs = (result) => {
+  assert.equal(result.code, 0, result.stdout + result.stderr);
+  assert.equal(result.release, "1.2.3");
+  const orders = "/api/orders/{id}";
+  assert.deepEqual(
+    result.http.map((e) => [e.path, e.statusCode, e.route, e.tags]),
+    [
+      ["/", 200, "/", null],
+      ["/api/orders/5", 200, orders, { order: "5" }],
+      ["/api/orders/handled", 200, orders, { order: "handled" }],
+      ["/api/orders/bad", 500, orders, { order: "bad" }],
+      ["/api/edge/1", 200, "/api/edge/{id}", null],
+      ["/shop/a/b", 200, "/shop/{*path}", null],
+      ["/shop/none", 404, "/shop/{*path}", null],
+      ["/shop/bad", 500, "/shop/{*path}", null],
+      ["/old/bad", 500, "/old/{id}", null],
+      ["/api/old/3", 200, "/api/old/{id}", null],
+      ["/api/old/bad", 500, "/api/old/{id}", null],
+      ["/nowhere", 404, null, null],
+    ],
+  );
+  assert.deepEqual(
+    result.exceptions.map((e) => [e.message, e.route, e.handled, traceOf(result, e.path) === e.traceId]),
+    [
+      ["handled", orders, true, true],
+      ["route failed", orders, false, true],
+      ["component failed", "/shop/{*path}", false, true],
+      ["page failed", "/old/{id}", false, true],
+      ["api failed", "/api/old/{id}", false, true],
+    ],
+  );
+};
+const traceOf = (result, path) => result.http.find((e) => e.path === path)?.traceId;
 const windows = process.platform === "win32";
 
 const checks = [
+  ["Next.js", ["run.mjs"], nextjs, {}, "next"],
   ["ESM", ["--import", "./instrument.mjs", "server.mjs"], servesOnce("esm")],
   ["CommonJS", ["--require", "./instrument.cjs", "server.cjs"], servesOnce("cjs")],
   ["ESM instrument, CommonJS app", ["--import", "./instrument.mjs", "server.cjs"], servesOnce("cjs")],
@@ -218,6 +267,7 @@ try {
   const [{ filename }] = JSON.parse(run("npm pack --json --ignore-scripts"));
   const tarball = resolve(filename);
   for (const [name, content] of Object.entries(files)) writeFileSync(join(directory, name), content);
+  cpSync("tests/package/next", join(directory, "next"), { recursive: true });
   try {
     run(`npm install --no-audit --no-fund --silent "${tarball}" ${frameworks}`, directory);
   } finally {
@@ -232,7 +282,7 @@ try {
     (r) => assert.equal(r.code, 0, r.stdout + r.stderr),
   ]);
   const results = await Promise.allSettled(
-    checks.map(async ([, args, check, env]) => check(await app(args, env))),
+    checks.map(async ([, args, check, env, cwd]) => check(await app(args, env, cwd))),
   );
   results.forEach(({ status, reason }, i) => {
     console.log(`${status === "fulfilled" ? "ok  " : "FAIL"} ${checks[i][0]}`);

@@ -35,6 +35,21 @@ export function normalizeBracketRoute(route: string | null | undefined): string 
   );
 }
 
+const NEXT_META = Symbol.for("NextInternalRequestMeta");
+
+/**
+ * The route Next.js matched for a request. Next has no hook for requests that succeed, but keeps the match on
+ * the request itself (checked with 15.5 and 16.5).
+ */
+export function nextRoute(request: object | null | undefined): string | null {
+  const meta = (request as { [NEXT_META]?: { match?: { definition?: { pathname?: unknown } } } } | null)?.[
+    NEXT_META
+  ];
+  const route = meta?.match?.definition?.pathname;
+  // `/_not-found` and `/_error` are pages of Next, not routes of the app.
+  return typeof route === "string" && !route.startsWith("/_") ? normalizeBracketRoute(route) : null;
+}
+
 // The end of the parenthesised pattern that starts at `start`, or `start` when there is none.
 function skipPattern(route: string, start: number): number {
   if (route[start] !== "(") return start;

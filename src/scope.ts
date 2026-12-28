@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { MetriqueeUser, Tags } from "./events.js";
+import { nextRoute } from "./routes.js";
 
 const MAX_TAGS = 50;
 const MAX_KEY_LENGTH = 64;
@@ -9,8 +10,6 @@ const MAX_VALUE_LENGTH = 200;
 /** What is known about one request while it runs. */
 export class RequestScope {
   user: MetriqueeUser | null = null;
-  /** The route template as it is sent, set by the framework integration once a route matched. */
-  route: string | null = null;
   /** An error of this request was sent, so its HTTP event is sent whatever the sample rate. */
   exceptionSent = false;
   /** Errors that reached the framework. Whether they are failures is known with the answer. */
@@ -20,6 +19,7 @@ export class RequestScope {
   /** The W3C trace id of the request, or one of its own when the request is not traced. */
   traceId = randomBytes(16).toString("hex");
   private readonly tags = new Map<string, string>();
+  private template: string | null = null;
 
   constructor(
     readonly request: IncomingMessage,
@@ -27,6 +27,15 @@ export class RequestScope {
     /** Without the query string. */
     readonly path: string,
   ) {}
+
+  /** The route template as it is sent. The framework integration sets it once a route matched. */
+  get route(): string | null {
+    return this.template ?? nextRoute(this.request);
+  }
+
+  set route(route: string | null) {
+    this.template = route;
+  }
 
   setTag(key: string, value: string | null | undefined): void {
     if (value === null || value === undefined) this.tags.delete(key);

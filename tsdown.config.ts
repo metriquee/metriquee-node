@@ -4,7 +4,7 @@ import { defineConfig } from "tsdown";
 const { version } = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/express.ts", "src/fastify.ts", "src/nestjs.ts"],
+  entry: ["src/index.ts", "src/express.ts", "src/fastify.ts", "src/nestjs.ts", "src/nextjs.ts"],
   format: ["esm", "cjs"],
   target: "node22.15",
   dts: true,
