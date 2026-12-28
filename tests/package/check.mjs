@@ -227,7 +227,8 @@ const health = (result) => {
   assert.ok(result.health.length > 0 && result.metrics.length > 0);
   for (const { category, status, entries } of result.health)
     assert.deepEqual([category, status, Object.keys(entries)], ["custom", "Healthy", ["check"]]);
-  assert.ok(result.metrics[0].eventLoopDelayMs >= 0);
+  // After a start slower than the interval, the first sample has no event loop delay yet.
+  assert.ok(result.metrics.some((e) => e.eventLoopDelayMs >= 0));
 };
 const logs = (result) => {
   assert.equal(result.code, 0, result.stderr);
