@@ -1,0 +1,85 @@
+name: Publish
+
+# =============================================================================
+# A v* tag publishes @metriquee/node: test → pack with the tag as the version →
+# npm through Trusted Publishing → GitHub release with the .tgz.
+#
+# No npm token is stored anywhere. npm trusts this file by name (publish.yml in
+# metriquee/metriquee-node, no environment) and npm itself trades the workflow's
+# OIDC token for a short-lived one. Renaming this file breaks publishing until
+# the package's settings on npmjs.com are changed too.
+#
+# A tag with a suffix (v1.2.0-beta.1) is a prerelease on GitHub and gets the
+# dist-tag "next" on npm, so `npm install @metriquee/node` does not pick it.
+# =============================================================================
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish ${{ github.ref_name }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # the OIDC token of Trusted Publishing
+    defaults:
+      run:
+        working-directory: metriquee-node
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: metriquee-node
+
+      # The specification and the test fixtures shared by every SDK.
+      - uses: actions/checkout@v4
+        with:
+          repository: metriquee/metriquee
+          path: metriquee
+          sparse-checkout: spec
+
+      # Trusted Publishing needs npm 11.5.1 or newer, which comes with Node 24.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Version from the tag
+        id: version
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not v<major>.<minor>.<patch>[-suffix]"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+
+      - run: npm ci
+      - run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:package
+      - run: npm pack --ignore-scripts
+
+      - name: Publish to npm
+        run: npm publish ./*.tgz --access public --tag ${{ steps.version.outputs.prerelease == 'true' && 'next' || 'latest' }}
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" ./*.tgz
+          --title "@metriquee/node ${{ steps.version.outputs.version }}"
+          --generate-notes
+          ${{ steps.version.outputs.prerelease == 'true' && '--prerelease' || '' }}

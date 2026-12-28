@@ -1,0 +1,160 @@
+{
+  "name": "@metriquee/node",
+  "version": "0.0.0",
+  "description": "Metriquee SDK for Node.js: requests, errors, logs, metrics, health and traces",
+  "keywords": [
+    "metriquee",
+    "monitoring",
+    "telemetry",
+    "opentelemetry",
+    "express",
+    "fastify",
+    "nestjs",
+    "nextjs"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/metriquee/metriquee-node.git"
+  },
+  "homepage": "https://github.com/metriquee/metriquee-node#readme",
+  "bugs": "https://github.com/metriquee/metriquee-node/issues",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./express": {
+      "import": {
+        "types": "./dist/express.d.mts",
+        "default": "./dist/express.mjs"
+      },
+      "require": {
+        "types": "./dist/express.d.cts",
+        "default": "./dist/express.cjs"
+      }
+    },
+    "./fastify": {
+      "import": {
+        "types": "./dist/fastify.d.mts",
+        "default": "./dist/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/fastify.d.cts",
+        "default": "./dist/fastify.cjs"
+      }
+    },
+    "./nestjs": {
+      "import": {
+        "types": "./dist/nestjs.d.mts",
+        "default": "./dist/nestjs.mjs"
+      },
+      "require": {
+        "types": "./dist/nestjs.d.cts",
+        "default": "./dist/nestjs.cjs"
+      }
+    },
+    "./nextjs": {
+      "import": {
+        "types": "./dist/nextjs.d.mts",
+        "default": "./dist/nextjs.mjs"
+      },
+      "require": {
+        "types": "./dist/nextjs.d.cts",
+        "default": "./dist/nextjs.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.cts",
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check:package": "node tests/package/check.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/context-async-hooks": "^3.2.0",
+    "@opentelemetry/core": "^3.2.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.303.0",
+    "@opentelemetry/instrumentation": "^0.303.0",
+    "@opentelemetry/instrumentation-http": "^0.303.0",
+    "@opentelemetry/instrumentation-undici": "^0.37.0",
+    "@opentelemetry/otlp-transformer": "^0.303.0",
+    "@opentelemetry/resources": "^3.2.0",
+    "@opentelemetry/sdk-trace": "^3.2.0"
+  },
+  "devDependencies": {
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/core": "^12.7.6",
+    "@nestjs/platform-express": "^12.7.6",
+    "@nestjs/platform-fastify": "^12.7.6",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "express": "^5.3.0",
+    "express4": "npm:express@^4.22.3",
+    "fastify": "^5.12.10",
+    "next": "^16.5.3",
+    "pino": "^10.4.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "tsdown": "^0.23.13",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "winston": "^3.19.0"
+  },
+  "peerDependencies": {
+    "@nestjs/common": ">=10",
+    "@nestjs/core": ">=10",
+    "express": ">=4",
+    "fastify": ">=5",
+    "next": ">=15",
+    "rxjs": ">=7"
+  },
+  "peerDependenciesMeta": {
+    "express": {
+      "optional": true
+    },
+    "fastify": {
+      "optional": true
+    },
+    "@nestjs/common": {
+      "optional": true
+    },
+    "@nestjs/core": {
+      "optional": true
+    },
+    "rxjs": {
+      "optional": true
+    },
+    "next": {
+      "optional": true
+    }
+  }
+}
