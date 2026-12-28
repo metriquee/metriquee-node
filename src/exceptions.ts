@@ -104,14 +104,11 @@ function isErrorLike(error: unknown): error is ErrorLike {
   return typeof error === "object" && error !== null && "message" in error && "stack" in error;
 }
 
-/**
- * Whether the error is the app's way to answer 4xx, such as `createError(404)` or a failed validation. The
- * integrations do not send those: the request itself shows the status.
- */
-export function isClientError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
-  // On the reply of Fastify `status` is a method.
+/** Whether a response, or an error such as `createError(404)` or a failed validation, has a 4xx status. */
+export function isClientError(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const { status, statusCode } = value as { status?: unknown; statusCode?: unknown };
+  // On the response of Express `status` is a method.
   const code = typeof status === "number" ? status : statusCode;
   return typeof code === "number" && code >= 400 && code < 500;
 }

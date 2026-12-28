@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { execSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -20,9 +20,29 @@ const entries = {
   "@metriquee/node": "init",
   "@metriquee/node/express": "metriquee",
   "@metriquee/node/fastify": "metriquee",
+  "@metriquee/node/nestjs": "MetriqueeModule",
 };
 
+// What the entry points need from the app, in the versions the tests use.
+const { devDependencies } = JSON.parse(readFileSync("package.json", "utf8"));
+const frameworks = ["@nestjs/common", "@nestjs/core", "@types/node", "fastify", "reflect-metadata", "rxjs"]
+  .map((name) => `"${name}@${devDependencies[name]}"`)
+  .join(" ");
+
+const typed = `
+  import { init, captureException, setTag, setUser, close } from "@metriquee/node";
+  import { metriquee, metriqueeErrorHandler } from "@metriquee/node/express";
+  import { metriquee as plugin } from "@metriquee/node/fastify";
+  import { MetriqueeModule } from "@metriquee/node/nestjs";
+  import { fastify } from "fastify";
+  init({ connectionString: "", http: { sampleRate: 0.5 }, beforeSend: (event) => event.kind !== "http" });
+  void fastify().register(plugin);
+  export const all = [captureException, setTag, setUser, close, metriquee(), metriqueeErrorHandler(), MetriqueeModule];
+`;
+
 const files = {
+  "types.mts": typed,
+  "types.cts": typed,
   "package.json": JSON.stringify({ name: "check", version: "3.2.1", private: true }),
   "instrument.mjs": `
     import { init } from "@metriquee/node";
@@ -57,6 +77,7 @@ const files = {
     });`,
   // Every entry point, in both formats.
   "entries.mjs": `
+    import "reflect-metadata";
     import { createRequire } from "node:module";
     const require = createRequire(import.meta.url);
     for (const [entry, name] of Object.entries(${JSON.stringify(entries)}))
@@ -96,8 +117,10 @@ async function app(args, env = {}) {
   const child = spawn(process.execPath, args, {
     cwd: directory,
     env: { ...process.env, CONNECTION: `http://key@127.0.0.1:${server.address().port}`, ...env },
-    stdio: ["ignore", "ignore", "pipe"],
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  let stdout = "";
+  child.stdout.on("data", (chunk) => (stdout += chunk));
   let stderr = "";
   child.stderr.on("data", (chunk) => (stderr += chunk));
   const started = Date.now();
@@ -107,6 +130,7 @@ async function app(args, env = {}) {
   return {
     code,
     signal,
+    stdout,
     stderr,
     ms: Date.now() - started,
     release: batches[0]?.release,
@@ -195,11 +219,18 @@ try {
   const tarball = resolve(filename);
   for (const [name, content] of Object.entries(files)) writeFileSync(join(directory, name), content);
   try {
-    run(`npm install --no-audit --no-fund --silent "${tarball}"`, directory);
+    run(`npm install --no-audit --no-fund --silent "${tarball}" ${frameworks}`, directory);
   } finally {
     rmSync(tarball);
   }
+  const tsc = resolve("node_modules/typescript/bin/tsc");
   // Independent processes, each with its own server.
+  const flags = ["--noEmit", "--strict", "--module", "nodenext", "--types", "node"];
+  checks.push([
+    "types",
+    [tsc, ...flags, "types.mts", "types.cts"],
+    (r) => assert.equal(r.code, 0, r.stdout + r.stderr),
+  ]);
   const results = await Promise.allSettled(
     checks.map(async ([, args, check, env]) => check(await app(args, env))),
   );

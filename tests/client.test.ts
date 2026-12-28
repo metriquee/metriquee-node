@@ -2,6 +2,7 @@ import { connect } from "node:net";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { captureException, close, init, setTag, setUser } from "../src/index.js";
+import { state } from "../src/state.js";
 import { testApp } from "./app.js";
 
 const app = testApp();
@@ -268,5 +269,32 @@ describe("beforeSend", () => {
     captureException(new Error("two"));
     expect((await sent()).exceptions.map((e) => e.message)).toEqual(["one", "two"]);
     expect(app.stderr).toContain("beforeSend failed");
+  });
+});
+
+describe("errors that reach the framework", () => {
+  it("are judged by the error itself when there is no answer, or after it", async () => {
+    start();
+    let finished!: () => void;
+    const done = new Promise<void>((resolve) => (finished = resolve));
+    const url = await serve((req, res) => {
+      const client = state().client!;
+      const scope = client.scope(req);
+      client.unhandledError(new Error("before"), scope);
+      client.unhandledError(Object.assign(new Error("aborted"), { status: 400 }), scope);
+      res.once("close", () =>
+        setImmediate(() => {
+          client.unhandledError(new Error("after"), scope);
+          client.unhandledError(Object.assign(new Error("late"), { status: 404 }), scope);
+          finished();
+        }),
+      );
+    });
+    const abort = new AbortController();
+    const response = fetch(url, { signal: abort.signal }).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    abort.abort();
+    await Promise.all([response, done]);
+    expect((await sent()).exceptions.map((e) => e.message)).toEqual(["before", "after"]);
   });
 });

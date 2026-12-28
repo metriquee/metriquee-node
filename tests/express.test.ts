@@ -77,7 +77,7 @@ for (const [name, express] of Object.entries(versions))
       expect(events.http[0]).toMatchObject({ statusCode: 503, route: "/api/orders/{id}" });
     });
 
-    it("does not send errors that answer 4xx, or were sent already", async () => {
+    it("does not send errors that the app answers with 4xx, or that were sent already", async () => {
       start();
       const app = express();
       app.use(metriquee());
@@ -88,15 +88,27 @@ for (const [name, express] of Object.entries(versions))
         captureException(error);
         next(error);
       });
+      class NotFound extends Error {}
+      app.get("/mapped", () => {
+        throw new NotFound("no such order");
+      });
+      app.get("/hidden", (_req, _res, next) => next(Object.assign(new Error("upstream"), { status: 404 })));
       app.use(metriqueeErrorHandler());
-      app.use(((_error, _req, res, _next) => void res.status(400).end()) as express5.ErrorRequestHandler);
+      app.use(((error, req, res, next) => {
+        if (error instanceof NotFound) res.status(404).end();
+        else if (req.path === "/hidden") res.status(502).end();
+        else next(error);
+      }) as express5.ErrorRequestHandler);
       const url = await serve(app);
       await fetch(`${url}/missing`);
-      await fetch(`${url}/twice`);
+      for (const path of ["/twice", "/mapped", "/hidden"]) await fetch(url + path);
       await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: "{broken" });
       const events = await sent();
-      expect(events.exceptions.map((e) => [e.message, e.handled])).toEqual([["once", true]]);
-      expect(events.http).toHaveLength(3);
+      expect(events.exceptions.map((e) => [e.message, e.handled])).toEqual([
+        ["once", true],
+        ["upstream", false],
+      ]);
+      expect(events.http.map((e) => e.statusCode)).toEqual([404, 500, 404, 502, 400]);
     });
 
     it("does nothing before init", async () => {

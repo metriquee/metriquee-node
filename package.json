@@ -55,6 +55,16 @@
         "default": "./dist/fastify.cjs"
       }
     },
+    "./nestjs": {
+      "import": {
+        "types": "./dist/nestjs.d.mts",
+        "default": "./dist/nestjs.mjs"
+      },
+      "require": {
+        "types": "./dist/nestjs.d.cts",
+        "default": "./dist/nestjs.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.cjs",
@@ -106,13 +116,25 @@
   },
   "peerDependencies": {
     "express": ">=4",
-    "fastify": ">=5"
+    "fastify": ">=5",
+    "@nestjs/common": ">=10",
+    "@nestjs/core": ">=10",
+    "rxjs": ">=7"
   },
   "peerDependenciesMeta": {
     "express": {
       "optional": true
     },
     "fastify": {
+      "optional": true
+    },
+    "@nestjs/common": {
+      "optional": true
+    },
+    "@nestjs/core": {
+      "optional": true
+    },
+    "rxjs": {
       "optional": true
     }
   }

@@ -13,6 +13,10 @@ export class RequestScope {
   route: string | null = null;
   /** An error of this request was sent, so its HTTP event is sent whatever the sample rate. */
   exceptionSent = false;
+  /** Errors that reached the framework. Whether they are failures is known with the answer. */
+  readonly unhandled = new Set<unknown>();
+  /** The response is over. */
+  closed = false;
   /** The W3C trace id of the request, or one of its own when the request is not traced. */
   traceId = randomBytes(16).toString("hex");
   private readonly tags = new Map<string, string>();

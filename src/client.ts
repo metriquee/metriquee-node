@@ -1,12 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { trace } from "@opentelemetry/api";
 import { filterException, filterHttp } from "./before-send.js";
 import type { BodyRules } from "./body.js";
 import type { Connection } from "./connection.js";
 import { messageOf, type Diagnostics } from "./diagnostics.js";
 import type { HttpEvent } from "./events.js";
-import { describeError, errorType } from "./exceptions.js";
+import { describeError, errorType, isClientError } from "./exceptions.js";
 import { sendBeforeExit } from "./exit.js";
 import { Masker } from "./masking.js";
 import type { Settings } from "./options.js";
@@ -120,6 +120,25 @@ export class Client {
     } catch (failure) {
       this.log.warn(`an error could not be collected: ${messageOf(failure)}`);
     }
+  }
+
+  /**
+   * An error that reached the framework. The app may answer it with a 4xx, by the status of the error or in
+   * an error handler of its own: that is an answer and not a failure, so it is only sent with the response.
+   */
+  unhandledError(error: unknown, scope: RequestScope | undefined): void {
+    if (scope && !scope.closed) scope.unhandled.add(error);
+    else if (!isClientError(error)) this.captureException(error, false, null, scope);
+  }
+
+  /** Call it when the response is over. */
+  sendUnhandled(scope: RequestScope, response: ServerResponse): void {
+    scope.closed = true;
+    for (const error of scope.unhandled)
+      // Without an answer, because the client went away, the error itself has to tell.
+      if (!isClientError(response.headersSent ? response : error))
+        this.captureException(error, false, null, scope);
+    scope.unhandled.clear();
   }
 
   captureHttp(event: HttpEvent): void {

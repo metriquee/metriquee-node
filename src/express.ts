@@ -1,6 +1,5 @@
 import { tracingChannel } from "node:diagnostics_channel";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isClientError } from "./exceptions.js";
 import { normalizeColonRoute } from "./routes.js";
 import { state } from "./state.js";
 
@@ -51,13 +50,13 @@ export function metriquee() {
  * Sends the errors of the app and passes them on unchanged. Add it after the routes and before the error
  * handlers of the app: `app.use(metriqueeErrorHandler())`.
  *
- * Errors with a 4xx status are not sent: they are answers, not failures.
+ * Errors that the app answers with a 4xx status are not sent: they are answers, not failures.
  */
 export function metriqueeErrorHandler() {
   // Express recognises an error handler by its four parameters.
   return (error: unknown, req: IncomingMessage, _res: ServerResponse, next: Next): void => {
     const client = state().client;
-    if (client && !isClientError(error)) client.captureException(error, false, null, client.scope(req));
+    client?.unhandledError(error, client.scope(req));
     next(error);
   };
 }

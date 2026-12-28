@@ -49,6 +49,7 @@ function handle(
     client.enter(scope);
     runListenersIn(client, scope, request);
     runListenersIn(client, scope, response);
+    response.once("close", () => client.sendUnhandled(scope, response));
     const { enabled, excludedPaths } = client.settings.http;
     const path = scope.path.toLowerCase();
     if (enabled && !excludedPaths.some((prefix) => path.startsWith(prefix))) watch(client, scope, response);

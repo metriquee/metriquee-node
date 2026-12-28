@@ -1,5 +1,4 @@
 import type { FastifyPluginCallback } from "fastify";
-import { isClientError } from "./exceptions.js";
 import { normalizeColonRoute } from "./routes.js";
 import { state } from "./state.js";
 
@@ -7,7 +6,7 @@ import { state } from "./state.js";
  * Finds the route template of the requests and sends the errors of the app, which Fastify then answers as
  * before: `await app.register(metriquee)`. It works for the routes of the whole app.
  *
- * Errors that are answered with a 4xx status are not sent: they are answers, not failures.
+ * Errors that the app answers with a 4xx status are not sent: they are answers, not failures.
  */
 export const metriquee: FastifyPluginCallback = (app, _options, done) => {
   app.addHook("onRequest", (request, _reply, next) => {
@@ -15,11 +14,9 @@ export const metriquee: FastifyPluginCallback = (app, _options, done) => {
     if (scope) scope.route = normalizeColonRoute(request.routeOptions.url);
     next();
   });
-  app.addHook("onError", (request, reply, error, next) => {
+  app.addHook("onError", (request, _reply, error, next) => {
     const client = state().client;
-    // A status set by the handler wins over the one of the error.
-    if (client && !isClientError(reply.statusCode >= 400 ? reply : error))
-      client.captureException(error, false, null, client.scope(request.raw));
+    client?.unhandledError(error, client.scope(request.raw));
     next();
   });
   done();
