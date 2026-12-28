@@ -16,6 +16,11 @@ const directory = mkdtempSync(join(tmpdir(), "metriquee-package-"));
 const run = (command, cwd) =>
   execSync(command, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 
+const entries = {
+  "@metriquee/node": "init",
+  "@metriquee/node/express": "metriquee",
+};
+
 const files = {
   "package.json": JSON.stringify({ name: "check", version: "3.2.1", private: true }),
   "instrument.mjs": `
@@ -49,6 +54,13 @@ const files = {
       server.close();
       server.closeAllConnections();
     });`,
+  // Every entry point, in both formats.
+  "entries.mjs": `
+    import { createRequire } from "node:module";
+    const require = createRequire(import.meta.url);
+    for (const [entry, name] of Object.entries(${JSON.stringify(entries)}))
+      for (const module of [await import(entry), require(entry)])
+        if (typeof module[name] !== "function") throw new Error(entry + " has no " + name);`,
   "throw.mjs": `setTimeout(() => { throw new TypeError("fatal"); }, 20);`,
   "reject.mjs": `setTimeout(() => { Promise.reject(new TypeError("fatal")); }, 20);`,
   "exit.mjs": `
@@ -129,6 +141,7 @@ const checks = [
   ["CommonJS", ["--require", "./instrument.cjs", "server.cjs"], servesOnce("cjs")],
   ["ESM instrument, CommonJS app", ["--import", "./instrument.mjs", "server.cjs"], servesOnce("cjs")],
   ["CommonJS instrument, ESM app", ["--require", "./instrument.cjs", "server.mjs"], servesOnce("esm")],
+  ["entry points", ["entries.mjs"], (r) => assert.equal(r.code, 0, r.stderr)],
   [
     "uncaught error",
     ["--import", "./instrument.mjs", "throw.mjs"],

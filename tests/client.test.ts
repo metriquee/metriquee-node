@@ -1,52 +1,11 @@
-import { once } from "node:events";
-import * as http from "node:http";
-import { connect, type AddressInfo } from "node:net";
+import { connect } from "node:net";
 import { gzipSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { captureException, close, init, setTag, setUser, type MetriqueeOptions } from "../src/index.js";
-import { fakeIngest } from "./fake-ingest.js";
+import { describe, expect, it } from "vitest";
+import { captureException, close, init, setTag, setUser } from "../src/index.js";
+import { testApp } from "./app.js";
 
-let ingest: Awaited<ReturnType<typeof fakeIngest>>;
-let servers: http.Server[];
-let stderr: string;
-
-beforeEach(async () => {
-  ingest = await fakeIngest();
-  servers = [];
-  stderr = "";
-  vi.spyOn(process.stderr, "write").mockImplementation((chunk) => ((stderr += String(chunk)), true));
-});
-
-afterEach(async () => {
-  await close();
-  for (const server of servers) {
-    server.closeAllConnections();
-    server.close();
-  }
-  await ingest.close();
-  vi.restoreAllMocks();
-});
-
-const start = (options: MetriqueeOptions = {}) =>
-  init({ connectionString: ingest.connectionString, ...options });
-
-async function serve(handler: http.RequestListener): Promise<string> {
-  const server = http.createServer(handler).listen(0, "127.0.0.1");
-  servers.push(server);
-  await once(server, "listening");
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-}
-
-/** Everything sent, after the SDK was closed. */
-async function sent() {
-  // The response can reach the client before the server emits `close`.
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  await close();
-  return {
-    http: ingest.batches.flatMap((batch) => batch.httpEvents),
-    exceptions: ingest.batches.flatMap((batch) => batch.exceptionEvents),
-  };
-}
+const app = testApp();
+const { start, serve, sent } = app;
 
 const post = (url: string, body: string | Uint8Array<ArrayBuffer>, headers: Record<string, string> = {}) =>
   fetch(url, { method: "POST", body, headers: { "content-type": "application/json", ...headers } });
@@ -59,7 +18,7 @@ describe("init", () => {
     captureException(new Error("x"));
     setTag("a", "b");
     await sent();
-    expect(ingest.requests).toEqual([]);
+    expect(app.ingest.requests).toEqual([]);
   });
 
   it("throws on a malformed connection string, without the key in the message", () => {
@@ -70,10 +29,10 @@ describe("init", () => {
   it("keeps the first call", async () => {
     start({ environment: "first" });
     start({ environment: "second" });
-    expect(stderr).toContain("init was called again");
+    expect(app.stderr).toContain("init was called again");
     captureException(new Error("x"));
     await sent();
-    expect(ingest.batches.map((batch) => batch.environment)).toEqual(["first"]);
+    expect(app.ingest.batches.map((batch) => batch.environment)).toEqual(["first"]);
   });
 
   it("starts again after close", async () => {
@@ -87,8 +46,8 @@ describe("init", () => {
 
   it("uses the default for a number that makes no sense", async () => {
     start({ batch: { flushIntervalSeconds: Number.NaN, maxBatchSize: -1 } });
-    expect(stderr).toContain("batch.flushIntervalSeconds");
-    expect(stderr).toContain("batch.maxBatchSize");
+    expect(app.stderr).toContain("batch.flushIntervalSeconds");
+    expect(app.stderr).toContain("batch.maxBatchSize");
   });
 });
 
@@ -101,7 +60,7 @@ describe("requests", () => {
     });
     await post(`${url}/api/caf%C3%A9?token=1`, '{"a":1}', { authorization: "Bearer x" });
     const { http: events } = await sent();
-    expect(ingest.batches[0]).toMatchObject({ environment: "test", release: "1.2.3", host: "box" });
+    expect(app.ingest.batches[0]).toMatchObject({ environment: "test", release: "1.2.3", host: "box" });
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       path: "/api/café",
@@ -308,6 +267,6 @@ describe("beforeSend", () => {
     asynchronous = true;
     captureException(new Error("two"));
     expect((await sent()).exceptions.map((e) => e.message)).toEqual(["one", "two"]);
-    expect(stderr).toContain("beforeSend failed");
+    expect(app.stderr).toContain("beforeSend failed");
   });
 });

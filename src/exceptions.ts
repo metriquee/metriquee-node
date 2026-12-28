@@ -103,3 +103,14 @@ function isErrorLike(error: unknown): error is ErrorLike {
   if (error instanceof Error) return true;
   return typeof error === "object" && error !== null && "message" in error && "stack" in error;
 }
+
+/**
+ * Whether the error is the app's way to answer 4xx, such as `createError(404)` or a failed validation. The
+ * integrations do not send those: the request itself shows the status.
+ */
+export function isClientError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
+  const code = status ?? statusCode;
+  return typeof code === "number" && code >= 400 && code < 500;
+}
