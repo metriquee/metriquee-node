@@ -9,6 +9,7 @@ npm ci
 npm run typecheck
 npm test                 # vitest; needs ../metriquee/spec, see below
 npm run build            # tsdown: dist/ as ESM and CommonJS with types
+npm run check:package    # after a build: installs the package into an empty project and runs small apps
 npm run format           # prettier; CI runs format:check
 npm pack                 # local package check, never published by hand
 ```

@@ -94,6 +94,16 @@ export class Sender {
     return this.stopping;
   }
 
+  /**
+   * Everything that is waiting, as request bodies, for the moment the process ends. Empty while sending is
+   * paused: the platform is unreachable and waiting for it would only delay the exit.
+   */
+  takeRemaining(): Buffer[] {
+    if (this.pausedUntil > Date.now()) return [];
+    while (this.takeBatch());
+    return this.unsent.splice(0).map((batch) => batch.json);
+  }
+
   private get queued(): number {
     return this.queue.length - this.head;
   }

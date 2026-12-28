@@ -49,6 +49,7 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "check:package": "node tests/package/check.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepack": "npm run build"
